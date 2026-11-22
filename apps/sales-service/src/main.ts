@@ -13,5 +13,5 @@ const server = createApp(context).listen(env.port, () => {
 
 onShutdown(context.logger, async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()))
-  await Promise.all([context.db.$disconnect(), context.redis.quit()])
+  await Promise.all([context.db.$disconnect(), context.redis.quit(), context.publisher.close()])
 })

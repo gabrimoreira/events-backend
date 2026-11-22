@@ -2,5 +2,9 @@
 **/dist
 **/.env
 .git
-infra
+infra/terraform
+infra/scripts
 packages/db/src/generated
+*.md
+docs
+k8s

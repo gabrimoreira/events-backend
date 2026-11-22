@@ -1,0 +1,35 @@
+# Edge: nginx (SPA + /api + /storage proxy) exposed with a NodePort: http://<node-ip>:30080
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: frontend, namespace: eventflow, labels: { app: frontend } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: frontend } }
+  template:
+    metadata: { labels: { app: frontend } }
+    spec:
+      containers:
+        - name: frontend
+          image: eventflow/frontend:latest
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 80 }]
+          env:
+            # nginx's resolver does not apply the resolv.conf search domains: use FQDNs
+            - { name: AUTH_SERVICE_URL, value: http://auth-service.eventflow.svc.cluster.local:3001 }
+            - { name: CATALOG_SERVICE_URL, value: http://catalog-service.eventflow.svc.cluster.local:3002 }
+            - { name: SALES_SERVICE_URL, value: http://sales-service.eventflow.svc.cluster.local:3003 }
+            - { name: STORAGE_URL, value: http://minio.eventflow.svc.cluster.local:9000 }
+            # Must match the host the backend signs presigned URLs for (S3_ENDPOINT)
+            - { name: STORAGE_HOST, value: 'minio:9000' }
+          readinessProbe:
+            httpGet: { path: /healthz, port: 80 }
+            periodSeconds: 10
+          resources: { requests: { cpu: 50m, memory: 32Mi }, limits: { memory: 128Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: frontend, namespace: eventflow }
+spec:
+  type: NodePort
+  selector: { app: frontend }
+  ports: [{ port: 80, targetPort: 80, nodePort: 30080 }]

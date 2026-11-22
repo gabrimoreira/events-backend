@@ -8,6 +8,7 @@ import {
   parseEnv,
   redisEnv,
   splitList,
+  storageConfig,
   storageEnv,
 } from '@eventflow/shared/config'
 import { z } from 'zod'
@@ -34,10 +35,9 @@ export const env = {
   jwtSecret: raw.JWT_SECRET,
   databaseUrl: raw.DATABASE_URL,
   redisUrl: raw.REDIS_URL,
-  aws: { region: raw.AWS_REGION, endpoint: raw.AWS_ENDPOINT_URL },
-  s3Bucket: raw.S3_BUCKET,
-  s3PublicUrl: raw.S3_PUBLIC_URL,
+  dynamo: { region: raw.AWS_REGION, endpoint: raw.DYNAMODB_ENDPOINT },
+  storage: storageConfig(raw),
   auditTable: raw.AUDIT_TABLE,
   auditLogReads: raw.AUDIT_LOG_READS,
-  eventsTopicArn: raw.EVENTS_TOPIC_ARN,
+  rabbitmqUrl: raw.RABBITMQ_URL,
 } as const

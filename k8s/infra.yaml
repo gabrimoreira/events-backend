@@ -1,0 +1,183 @@
+# Stateful infrastructure: Deployment (1 replica, Recreate) + PVC + ClusterIP Service each.
+# ---------------------------------------------------------------- PostgreSQL
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: postgres-data, namespace: eventflow }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 1Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: postgres, namespace: eventflow, labels: { app: postgres } }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports: [{ containerPort: 5432 }]
+          env:
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: POSTGRES_USER } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: POSTGRES_PASSWORD } }
+            - name: POSTGRES_DB
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: POSTGRES_DB } }
+          readinessProbe:
+            exec: { command: [sh, -c, 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"'] }
+            periodSeconds: 5
+          volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }]
+          resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 512Mi } }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: postgres-data }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres, namespace: eventflow }
+spec:
+  type: ClusterIP
+  selector: { app: postgres }
+  ports: [{ port: 5432, targetPort: 5432 }]
+# ---------------------------------------------------------------- Redis
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: redis, namespace: eventflow, labels: { app: redis } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: redis } }
+  template:
+    metadata: { labels: { app: redis } }
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports: [{ containerPort: 6379 }]
+          readinessProbe:
+            exec: { command: [redis-cli, ping] }
+            periodSeconds: 5
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { memory: 256Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: redis, namespace: eventflow }
+spec:
+  type: ClusterIP
+  selector: { app: redis }
+  ports: [{ port: 6379, targetPort: 6379 }]
+# ---------------------------------------------------------------- RabbitMQ
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: rabbitmq-data, namespace: eventflow }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 1Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: rabbitmq, namespace: eventflow, labels: { app: rabbitmq } }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: rabbitmq } }
+  template:
+    metadata: { labels: { app: rabbitmq } }
+    spec:
+      hostname: rabbitmq
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:4.1-management-alpine
+          ports: [{ containerPort: 5672 }, { containerPort: 15672 }]
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: RABBITMQ_USER } }
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: RABBITMQ_PASSWORD } }
+          readinessProbe:
+            exec: { command: [rabbitmq-diagnostics, -q, ping] }
+            periodSeconds: 10
+            timeoutSeconds: 10
+          volumeMounts: [{ name: data, mountPath: /var/lib/rabbitmq }]
+          resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 1Gi } }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: rabbitmq-data }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: rabbitmq, namespace: eventflow }
+spec:
+  type: ClusterIP
+  selector: { app: rabbitmq }
+  ports: [{ name: amqp, port: 5672, targetPort: 5672 }]
+---
+# Management panel exposed for the demo: http://<node-ip>:31672
+apiVersion: v1
+kind: Service
+metadata: { name: rabbitmq-ui, namespace: eventflow }
+spec:
+  type: NodePort
+  selector: { app: rabbitmq }
+  ports: [{ name: http, port: 15672, targetPort: 15672, nodePort: 31672 }]
+# ---------------------------------------------------------------- MinIO
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: minio-data, namespace: eventflow }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 2Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: minio, namespace: eventflow, labels: { app: minio } }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: minio } }
+  template:
+    metadata: { labels: { app: minio } }
+    spec:
+      containers:
+        - name: minio
+          image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+          args: [server, /data, --console-address, ':9001']
+          ports: [{ containerPort: 9000 }, { containerPort: 9001 }]
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: MINIO_ROOT_USER } }
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: MINIO_ROOT_PASSWORD } }
+          readinessProbe:
+            httpGet: { path: /minio/health/ready, port: 9000 }
+            periodSeconds: 5
+          volumeMounts: [{ name: data, mountPath: /data }]
+          resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 1Gi } }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: minio-data }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: minio, namespace: eventflow }
+spec:
+  type: ClusterIP
+  selector: { app: minio }
+  ports: [{ name: api, port: 9000, targetPort: 9000 }]
+---
+# MinIO console exposed for the demo: http://<node-ip>:30901
+apiVersion: v1
+kind: Service
+metadata: { name: minio-console, namespace: eventflow }
+spec:
+  type: NodePort
+  selector: { app: minio }
+  ports: [{ name: console, port: 9001, targetPort: 9001, nodePort: 30901 }]

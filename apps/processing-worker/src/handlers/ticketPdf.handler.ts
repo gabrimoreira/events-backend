@@ -58,7 +58,7 @@ export async function handleOrderPaid(
     const key = `${OUTPUT.ticketPdfPrefix}/${ticket.orderId}/${ticket.id}.pdf`
     await s3.send(
       new PutObjectCommand({
-        Bucket: env.s3Bucket,
+        Bucket: env.storage.bucket,
         Key: key,
         Body: pdf,
         ContentType: 'application/pdf',

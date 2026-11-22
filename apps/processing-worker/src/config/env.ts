@@ -3,8 +3,10 @@ import {
   awsEnv,
   baseEnv,
   databaseEnv,
+  messagingEnv,
   parseEnv,
   redisEnv,
+  storageConfig,
   storageEnv,
 } from '@eventflow/shared/config'
 import { z } from 'zod'
@@ -17,8 +19,7 @@ const raw = parseEnv(
     ...awsEnv.shape,
     ...storageEnv.shape,
     ...auditEnv.shape,
-    TICKET_JOBS_QUEUE: z.string().default('eventflow-ticket-jobs'),
-    IMAGE_JOBS_QUEUE: z.string().default('eventflow-image-jobs'),
+    ...messagingEnv.shape,
   }),
 )
 
@@ -27,12 +28,8 @@ export const env = {
   logLevel: raw.LOG_LEVEL,
   databaseUrl: raw.DATABASE_URL,
   redisUrl: raw.REDIS_URL,
-  aws: { region: raw.AWS_REGION, endpoint: raw.AWS_ENDPOINT_URL },
-  s3Bucket: raw.S3_BUCKET,
-  s3PublicUrl: raw.S3_PUBLIC_URL,
+  dynamo: { region: raw.AWS_REGION, endpoint: raw.DYNAMODB_ENDPOINT },
+  storage: storageConfig(raw),
   auditTable: raw.AUDIT_TABLE,
-  queues: {
-    ticketJobs: raw.TICKET_JOBS_QUEUE,
-    imageJobs: raw.IMAGE_JOBS_QUEUE,
-  },
+  rabbitmqUrl: raw.RABBITMQ_URL,
 } as const

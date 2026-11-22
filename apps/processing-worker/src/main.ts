@@ -1,4 +1,4 @@
-import { consumeQueue, resolveQueueUrl } from '@eventflow/shared/messaging'
+import { consumeQueue, QUEUES } from '@eventflow/shared/messaging'
 import { onShutdown } from '@eventflow/shared/utils'
 
 import { env } from '@/config/env'
@@ -7,15 +7,15 @@ import { createContext } from '@/context'
 import { dispatch } from '@/handlers'
 
 const context = createContext()
-const { logger, sqs } = context
+const { logger } = context
 const controller = new AbortController()
 
 const consumers = Promise.all(
-  Object.values(env.queues).map(async (queueName) =>
+  Object.values(QUEUES).map((queue) =>
     consumeQueue({
-      client: sqs,
-      queueUrl: await resolveQueueUrl(sqs, queueName),
-      logger: logger.child({ queue: queueName }),
+      url: env.rabbitmqUrl,
+      queue,
+      logger: logger.child({ queue }),
       handle: (message) => dispatch(message, context),
       signal: controller.signal,
     }),

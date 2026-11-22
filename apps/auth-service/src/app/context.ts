@@ -12,7 +12,7 @@ export function createContext() {
   const db = createDbClient(env.databaseUrl)
   const redis = createRedis(env.redisUrl, logger)
   const audit = createAuditLogger({
-    client: createDynamoClient(env.aws),
+    client: createDynamoClient(env.dynamo),
     tableName: env.auditTable,
     service: SERVICE_NAME,
     logger,

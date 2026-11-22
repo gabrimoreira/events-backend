@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto'
 
-import { type DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb'
+import {
+  type DynamoDBDocumentClient,
+  PutCommand,
+  QueryCommand,
+  type QueryCommandInput,
+  ScanCommand,
+} from '@aws-sdk/lib-dynamodb'
 
 import type { Logger } from '../utils'
 
@@ -15,6 +21,52 @@ export interface AuditEntry {
   actorId?: string
   data?: unknown
 }
+
+export interface AuditRecord {
+  action: AuditAction
+  entity: AuditEntity
+  entityId: string
+  actorId: string
+  service: string
+  data?: unknown
+  timestamp: string
+}
+
+export interface AuditQuery {
+  entity?: AuditEntity
+  entityId?: string
+  actorId?: string
+  action?: AuditAction
+  limit?: number
+  cursor?: string
+}
+
+export interface AuditPage {
+  items: AuditRecord[]
+  nextCursor: string | null
+}
+
+const encodeCursor = (key?: Record<string, unknown>) =>
+  key ? Buffer.from(JSON.stringify(key)).toString('base64url') : null
+
+const decodeCursor = (cursor?: string): Record<string, unknown> | undefined => {
+  if (!cursor) return undefined
+  try {
+    return JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as Record<string, unknown>
+  } catch {
+    return undefined
+  }
+}
+
+const toRecord = (item: Record<string, unknown>): AuditRecord => ({
+  action: item.action as AuditAction,
+  entity: item.entity as AuditEntity,
+  entityId: String(item.entityId),
+  actorId: String(item.actorId),
+  service: String(item.service),
+  data: item.data,
+  timestamp: String(item.timestamp),
+})
 
 interface AuditLoggerOptions {
   client: DynamoDBDocumentClient
@@ -78,6 +130,88 @@ export function createAuditLogger({
       } catch (error) {
         logger.error({ err: error, audit: { ...entry, data: undefined } }, 'audit log write failed')
       }
+    },
+
+    /**
+     * Reads the audit log: by resource (pk), by actor (actor-index GSI) or, without a key,
+     * a scan of the table. Key queries come newest first.
+     */
+    async query({
+      entity,
+      entityId,
+      actorId,
+      action,
+      limit = 25,
+      cursor,
+    }: AuditQuery): Promise<AuditPage> {
+      const filters: string[] = []
+      const names: Record<string, string> = {}
+      const values: Record<string, unknown> = {}
+      if (action) {
+        filters.push('#action = :action')
+        names['#action'] = 'action'
+        values[':action'] = action
+      }
+      const filter = {
+        ...(filters.length ? { FilterExpression: filters.join(' AND ') } : {}),
+        ...(Object.keys(names).length ? { ExpressionAttributeNames: names } : {}),
+      }
+
+      let input: QueryCommandInput | null = null
+      if (entity && entityId) {
+        input = {
+          TableName: tableName,
+          KeyConditionExpression: 'pk = :pk',
+          ExpressionAttributeValues: { ':pk': `${entity}#${entityId}`, ...values },
+          ...filter,
+        }
+      } else if (actorId) {
+        input = {
+          TableName: tableName,
+          IndexName: 'actor-index',
+          KeyConditionExpression: 'actorId = :actorId',
+          ExpressionAttributeValues: { ':actorId': actorId, ...values },
+          ...filter,
+        }
+      }
+
+      if (input) {
+        const result = await client.send(
+          new QueryCommand({
+            ...input,
+            ScanIndexForward: false,
+            Limit: limit,
+            ExclusiveStartKey: decodeCursor(cursor),
+          }),
+        )
+        return {
+          items: (result.Items ?? []).map(toRecord),
+          nextCursor: encodeCursor(result.LastEvaluatedKey),
+        }
+      }
+
+      if (entity) {
+        filters.push('#entity = :entity')
+        names['#entity'] = 'entity'
+        values[':entity'] = entity
+      }
+      const result = await client.send(
+        new ScanCommand({
+          TableName: tableName,
+          Limit: limit,
+          ExclusiveStartKey: decodeCursor(cursor),
+          ...(filters.length
+            ? {
+                FilterExpression: filters.join(' AND '),
+                ExpressionAttributeNames: names,
+                ExpressionAttributeValues: values,
+              }
+            : {}),
+        }),
+      )
+      const items = (result.Items ?? []).map(toRecord)
+      items.sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+      return { items, nextCursor: encodeCursor(result.LastEvaluatedKey) }
     },
   }
 }

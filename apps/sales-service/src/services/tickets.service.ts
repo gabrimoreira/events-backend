@@ -19,6 +19,20 @@ export interface TicketsServiceDeps {
   audit: AuditLogger
 }
 
+/**
+ * MinIO signs the URL for its internal host (http://minio:9000/<bucket>/...), which the browser
+ * cannot reach. The frontend's nginx proxies /storage/ to MinIO keeping that Host header, so the
+ * signature stays valid once the origin is swapped for the public one.
+ */
+function toPublicUrl(signedUrl: string): string {
+  const { endpoint, bucket, publicUrl } = env.storage
+  if (!endpoint) return signedUrl
+  const internalBase = `${endpoint.replace(/\/$/, '')}/${bucket}`
+  return signedUrl.startsWith(internalBase)
+    ? `${publicUrl}${signedUrl.slice(internalBase.length)}`
+    : signedUrl
+}
+
 function isUpcoming(ticket: TicketWithEvent, now = Date.now()): boolean {
   if (ticket.status === 'used' || ticket.status === 'cancelled') return false
   return ticket.event.startsAt.getTime() + UPCOMING_GRACE_MS > now
@@ -46,13 +60,13 @@ export function createTicketsService(deps: TicketsServiceDeps): TicketsService {
     const pdfUrl = await getSignedUrl(
       deps.s3,
       new GetObjectCommand({
-        Bucket: env.s3Bucket,
+        Bucket: env.storage.bucket,
         Key: ticket.pdfKey,
         ResponseContentDisposition: `attachment; filename="ingresso-${ticket.code}.pdf"`,
       }),
       { expiresIn: TICKET_PDF.urlTtlSeconds },
     )
-    return toTicket(ticket, pdfUrl)
+    return toTicket(ticket, toPublicUrl(pdfUrl))
   }
 
   return {

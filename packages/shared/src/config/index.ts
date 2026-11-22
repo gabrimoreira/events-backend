@@ -19,14 +19,24 @@ export const redisEnv = z.object({
   REDIS_URL: z.string().default('redis://localhost:6379'),
 })
 
+/** Amazon DynamoDB (audit log). Credentials come from the SDK default chain (AWS_* variables). */
 export const awsEnv = z.object({
   AWS_REGION: z.string().default('us-east-1'),
-  AWS_ENDPOINT_URL: z.url().optional(),
+  DYNAMODB_ENDPOINT: z.url().optional(),
 })
 
+/** Object storage: MinIO when S3_ENDPOINT is set, Amazon S3 otherwise. */
 export const storageEnv = z.object({
+  S3_ENDPOINT: z.url().optional(),
+  S3_REGION: z.string().default('us-east-1'),
+  S3_ACCESS_KEY: z.string().optional(),
+  S3_SECRET_KEY: z.string().optional(),
   S3_BUCKET: z.string().min(1),
-  S3_PUBLIC_URL: z.url(),
+  /**
+   * Base URL of the bucket as seen by the browser. Relative ("/storage/<bucket>") when MinIO is
+   * reached through the frontend's nginx proxy, so it works on any host/port.
+   */
+  S3_PUBLIC_URL: z.string().min(1),
 })
 
 export const auditEnv = z.object({
@@ -35,8 +45,19 @@ export const auditEnv = z.object({
 })
 
 export const messagingEnv = z.object({
-  EVENTS_TOPIC_ARN: z.string().min(1),
+  RABBITMQ_URL: z.string().min(1).default('amqp://eventflow:eventflow@localhost:5672'),
 })
+
+export function storageConfig(raw: z.infer<typeof storageEnv>) {
+  return {
+    region: raw.S3_REGION,
+    endpoint: raw.S3_ENDPOINT,
+    accessKeyId: raw.S3_ACCESS_KEY,
+    secretAccessKey: raw.S3_SECRET_KEY,
+    bucket: raw.S3_BUCKET,
+    publicUrl: raw.S3_PUBLIC_URL.replace(/\/$/, ''),
+  }
+}
 
 export function parseEnv<T extends z.ZodType>(schema: T, source: NodeJS.ProcessEnv = process.env) {
   const defined = Object.fromEntries(Object.entries(source).filter(([, value]) => value !== ''))

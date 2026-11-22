@@ -1,5 +1,5 @@
 import { createAuditLogger } from '@eventflow/shared/audit'
-import { createDynamoClient, createS3Client, createSnsClient } from '@eventflow/shared/aws'
+import { createDynamoClient, createS3Client } from '@eventflow/shared/aws'
 import { createCache, createRedis, createTokenDenylist } from '@eventflow/shared/cache'
 import { createPublisher } from '@eventflow/shared/messaging'
 import { createLogger } from '@eventflow/shared/utils'
@@ -13,15 +13,14 @@ export function createContext() {
   const db = createDbClient(env.databaseUrl)
   const redis = createRedis(env.redisUrl, logger)
   const audit = createAuditLogger({
-    client: createDynamoClient(env.aws),
+    client: createDynamoClient(env.dynamo),
     tableName: env.auditTable,
     service: SERVICE_NAME,
     logger,
     logReads: env.auditLogReads,
   })
   const publisher = createPublisher({
-    client: createSnsClient(env.aws),
-    topicArn: env.eventsTopicArn,
+    url: env.rabbitmqUrl,
     logger,
   })
   return {
@@ -30,7 +29,7 @@ export function createContext() {
     redis,
     cache: createCache(redis, logger),
     denylist: createTokenDenylist(redis),
-    s3: createS3Client(env.aws),
+    s3: createS3Client(env.storage),
     audit,
     publisher,
   }

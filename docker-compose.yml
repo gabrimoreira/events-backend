@@ -1,38 +1,68 @@
 name: eventflow
 
-x-service: &service
-  profiles: [services]
-  build:
-    context: .
-  env_file:
-    - path: .env
-      required: false
-  environment: &service-env
-    NODE_ENV: production
-    DATABASE_URL: postgresql://eventflow:eventflow@postgres:5432/eventflow
-    REDIS_URL: redis://redis:6379
-    AWS_ENDPOINT_URL: http://localstack:4566
-  depends_on:
-    postgres:
-      condition: service_healthy
-    redis:
-      condition: service_healthy
-    localstack:
-      condition: service_healthy
+# One command brings up the whole stack:  docker compose up -d --build
+#
+#   frontend (nginx :3000) ──/api──► auth / catalog / sales ──► postgres, redis, rabbitmq, minio
+#                          └/storage► minio                    └─► DynamoDB (AWS, audit log)
+#   processing-worker ◄── rabbitmq (ticket-jobs, image-jobs) ──► minio, postgres
+
+x-minio-image: &minio-image pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+
+x-backend-env: &backend-env
+  NODE_ENV: production
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DATABASE_URL: postgresql://${POSTGRES_USER:-eventflow}:${POSTGRES_PASSWORD:-eventflow}@postgres:5432/${POSTGRES_DB:-eventflow}
+  REDIS_URL: redis://redis:6379
+  RABBITMQ_URL: amqp://${RABBITMQ_USER:-eventflow}:${RABBITMQ_PASSWORD:-eventflow}@rabbitmq:5672
+  S3_ENDPOINT: http://minio:9000
+  S3_ACCESS_KEY: ${MINIO_ROOT_USER:-eventflow}
+  S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-eventflow-secret}
+  S3_BUCKET: ${S3_BUCKET:-eventflow-assets}
+  S3_PUBLIC_URL: /storage/${S3_BUCKET:-eventflow-assets}
+  # DynamoDB stays on AWS: credentials (AWS Academy) come from .env
+  AWS_REGION: ${AWS_REGION:-us-east-1}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+  AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+  AUDIT_TABLE: ${AUDIT_TABLE:-eventflow-audit-log}
+  AUDIT_LOG_READS: ${AUDIT_LOG_READS:-false}
+  JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no .env}
+  JWT_TTL_HOURS: ${JWT_TTL_HOURS:-168}
+  CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+
+x-backend-depends: &backend-depends
+  migrate:
+    condition: service_completed_successfully
+  redis:
+    condition: service_healthy
+  rabbitmq:
+    condition: service_healthy
+  minio-init:
+    condition: service_completed_successfully
+  dynamodb-init:
+    condition: service_completed_successfully
+
+x-api-healthcheck: &api-healthcheck
+  interval: 10s
+  timeout: 3s
+  start_period: 15s
+  retries: 5
 
 services:
+  # ---------- infrastructure ----------
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: eventflow
-      POSTGRES_PASSWORD: eventflow
-      POSTGRES_DB: eventflow
+      POSTGRES_USER: ${POSTGRES_USER:-eventflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-eventflow}
+      POSTGRES_DB: ${POSTGRES_DB:-eventflow}
     ports:
       - '${POSTGRES_PORT:-5432}:5432'
     volumes:
       - postgres-data:/var/lib/postgresql/data
+    networks: [backend]
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U eventflow']
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
       interval: 5s
       retries: 10
 
@@ -40,89 +70,177 @@ services:
     image: redis:7-alpine
     ports:
       - '${REDIS_PORT:-6379}:6379'
+    networks: [backend]
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
       interval: 5s
       retries: 10
 
-  localstack:
-    image: localstack/localstack:4.14
+  rabbitmq:
+    image: rabbitmq:4.1-management-alpine
+    hostname: rabbitmq
     environment:
-      SERVICES: s3,sqs,sns,dynamodb
-      AWS_DEFAULT_REGION: us-east-1
-      SQS_ENDPOINT_STRATEGY: path
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-eventflow}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-eventflow}
     ports:
-      - '4566:4566'
+      - '${RABBITMQ_PORT:-5672}:5672'
+      - '${RABBITMQ_UI_PORT:-15672}:15672'
     volumes:
-      - ./infra/localstack/init-aws.sh:/etc/localstack/init/ready.d/init-aws.sh:ro
+      - rabbitmq-data:/var/lib/rabbitmq
+    networks: [backend]
     healthcheck:
-      test:
-        [
-          'CMD-SHELL',
-          'curl -sf localhost:4566/_localstack/init/ready | grep -q ''"completed": true''',
-        ]
-      interval: 5s
-      retries: 20
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
+      interval: 10s
+      timeout: 10s
+      retries: 10
 
-  gateway:
-    build:
-      context: .
-      dockerfile: apps/gateway/Dockerfile
-      additional_contexts:
-        frontend: ${FRONTEND_PATH:-../events-frontend}
-      args:
-        VITE_API_URL: http://localhost:${GATEWAY_PORT:-3000}/api
+  minio:
+    image: *minio-image
+    command: ['server', '/data', '--console-address', ':9001']
     environment:
-      AUTH_SERVICE_URL: http://host.docker.internal:3001
-      CATALOG_SERVICE_URL: http://host.docker.internal:3002
-      SALES_SERVICE_URL: http://host.docker.internal:3003
-    extra_hosts:
-      - host.docker.internal:host-gateway
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-eventflow}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-eventflow-secret}
     ports:
-      - '${GATEWAY_PORT:-3000}:80'
+      - '${MINIO_PORT:-9000}:9000'
+      - '${MINIO_CONSOLE_PORT:-9001}:9001'
+    volumes:
+      - minio-data:/data
+    networks: [backend, frontend]
+    healthcheck:
+      test: ['CMD', 'curl', '-sf', 'http://localhost:9000/minio/health/ready']
+      interval: 5s
+      retries: 10
 
-  auth-service:
-    <<: *service
+  # ---------- one-shot setup jobs ----------
+  minio-init:
+    image: *minio-image
+    entrypoint: ['/bin/sh', '/init/init-minio.sh']
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-eventflow}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-eventflow-secret}
+      S3_BUCKET: ${S3_BUCKET:-eventflow-assets}
+    volumes:
+      - ./infra/minio/init-minio.sh:/init/init-minio.sh:ro
+    networks: [backend]
+    depends_on:
+      minio:
+        condition: service_healthy
+
+  # Creates the audit table on AWS DynamoDB if needed. Never blocks the stack.
+  dynamodb-init:
+    image: amazon/aws-cli:2.27.0
+    entrypoint: ['/bin/sh', '/init/create-table.sh']
+    environment:
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      AUDIT_TABLE: ${AUDIT_TABLE:-eventflow-audit-log}
+    volumes:
+      - ./infra/dynamodb/create-table.sh:/init/create-table.sh:ro
+    networks: [backend]
+
+  migrate:
+    image: eventflow/migrate:latest
     build:
       context: .
+      target: migrate
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-eventflow}:${POSTGRES_PASSWORD:-eventflow}@postgres:5432/${POSTGRES_DB:-eventflow}
+    networks: [backend]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ---------- application ----------
+  auth-service:
+    image: eventflow/auth-service:latest
+    build:
+      context: .
+      target: runtime
       args:
         APP: auth-service
     environment:
-      <<: *service-env
+      <<: *backend-env
       PORT: 3001
-    ports:
-      - '3001:3001'
+    networks: [backend, frontend]
+    depends_on: *backend-depends
+    healthcheck:
+      <<: *api-healthcheck
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3001/health']
+    restart: unless-stopped
 
   catalog-service:
-    <<: *service
+    image: eventflow/catalog-service:latest
     build:
       context: .
+      target: runtime
       args:
         APP: catalog-service
     environment:
-      <<: *service-env
+      <<: *backend-env
       PORT: 3002
-    ports:
-      - '3002:3002'
+    networks: [backend, frontend]
+    depends_on: *backend-depends
+    healthcheck:
+      <<: *api-healthcheck
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3002/health']
+    restart: unless-stopped
 
   sales-service:
-    <<: *service
+    image: eventflow/sales-service:latest
     build:
       context: .
+      target: runtime
       args:
         APP: sales-service
     environment:
-      <<: *service-env
+      <<: *backend-env
       PORT: 3003
-    ports:
-      - '3003:3003'
+    networks: [backend, frontend]
+    depends_on: *backend-depends
+    healthcheck:
+      <<: *api-healthcheck
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3003/health']
+    restart: unless-stopped
 
   processing-worker:
-    <<: *service
+    image: eventflow/processing-worker:latest
     build:
       context: .
+      target: runtime
       args:
         APP: processing-worker
+    environment: *backend-env
+    networks: [backend]
+    depends_on: *backend-depends
+    restart: unless-stopped
+
+  frontend:
+    image: eventflow/frontend:latest
+    build:
+      context: ${FRONTEND_PATH:-../events-frontend}
+    ports:
+      - '${APP_PORT:-3000}:80'
+    networks: [frontend]
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      catalog-service:
+        condition: service_healthy
+      sales-service:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  # Edge: the frontend reaches only the APIs and MinIO
+  frontend:
+  # Data: databases, cache and broker are not reachable from the frontend container
+  backend:
 
 volumes:
   postgres-data:
+  rabbitmq-data:
+  minio-data:

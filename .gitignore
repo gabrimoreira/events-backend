@@ -12,3 +12,5 @@ packages/db/src/generated
 *.tfstate.*
 *.tfvars
 !*.tfvars.example
+.env.*.bak
+k8s/secrets.env

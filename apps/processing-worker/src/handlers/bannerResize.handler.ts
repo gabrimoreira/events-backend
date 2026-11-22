@@ -15,7 +15,7 @@ export async function handleBannerUploaded(
   message: BannerUploadedMessage,
   { db, s3, cache, audit, logger }: WorkerContext,
 ) {
-  const originalUrl = `${env.s3PublicUrl}/${message.key}`
+  const originalUrl = `${env.storage.publicUrl}/${message.key}`
   const event = await db.event.findUnique({
     where: { id: message.eventId },
     select: { bannerUrl: true },
@@ -28,7 +28,9 @@ export async function handleBannerUploaded(
     return
   }
 
-  const { Body } = await s3.send(new GetObjectCommand({ Bucket: env.s3Bucket, Key: message.key }))
+  const { Body } = await s3.send(
+    new GetObjectCommand({ Bucket: env.storage.bucket, Key: message.key }),
+  )
   if (!Body) throw new Error(`Empty S3 object: ${message.key}`)
   const original = Buffer.from(await Body.transformToByteArray())
 
@@ -45,14 +47,14 @@ export async function handleBannerUploaded(
     const key = `${OUTPUT.bannerPrefix}/variants/${baseName}-${name}.webp`
     await s3.send(
       new PutObjectCommand({
-        Bucket: env.s3Bucket,
+        Bucket: env.storage.bucket,
         Key: key,
         Body: resized,
         ContentType: 'image/webp',
         CacheControl: 'public, max-age=31536000, immutable',
       }),
     )
-    variants[name] = `${env.s3PublicUrl}/${key}`
+    variants[name] = `${env.storage.publicUrl}/${key}`
     sizes[name] = resized.length
   }
 

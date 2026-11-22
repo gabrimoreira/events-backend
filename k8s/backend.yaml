@@ -1,0 +1,223 @@
+# Backend APIs (ClusterIP, reachable only inside the cluster) and the worker (no Service).
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: auth-service, namespace: eventflow, labels: { app: auth-service } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: auth-service } }
+  template:
+    metadata: { labels: { app: auth-service } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 1000 }
+      containers:
+        - name: auth-service
+          image: eventflow/auth-service:latest
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 3001 }]
+          envFrom:
+            - configMapRef: { name: eventflow-config }
+          env:
+            - { name: PORT, value: '3001' }
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: POSTGRES_USER } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: POSTGRES_PASSWORD } }
+            - name: POSTGRES_DB
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: POSTGRES_DB } }
+            - name: RABBITMQ_USER
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: RABBITMQ_USER } }
+            - name: RABBITMQ_PASSWORD
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: RABBITMQ_PASSWORD } }
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: MINIO_ROOT_USER } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: MINIO_ROOT_PASSWORD } }
+            - name: JWT_SECRET
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: JWT_SECRET } }
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: AWS_ACCESS_KEY_ID } }
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: AWS_SECRET_ACCESS_KEY } }
+            - name: AWS_SESSION_TOKEN
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: AWS_SESSION_TOKEN } }
+            # $(VAR) expands the variables declared above, so passwords are never written here
+            - name: DATABASE_URL
+              value: postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/$(POSTGRES_DB)
+            - name: RABBITMQ_URL
+              value: amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq:5672
+          readinessProbe:
+            httpGet: { path: /health, port: 3001 }
+            periodSeconds: 10
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 512Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: auth-service, namespace: eventflow }
+spec:
+  type: ClusterIP
+  selector: { app: auth-service }
+  ports: [{ port: 3001, targetPort: 3001 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: catalog-service, namespace: eventflow, labels: { app: catalog-service } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: catalog-service } }
+  template:
+    metadata: { labels: { app: catalog-service } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 1000 }
+      containers:
+        - name: catalog-service
+          image: eventflow/catalog-service:latest
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 3002 }]
+          envFrom:
+            - configMapRef: { name: eventflow-config }
+          env:
+            - { name: PORT, value: '3002' }
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: POSTGRES_USER } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: POSTGRES_PASSWORD } }
+            - name: POSTGRES_DB
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: POSTGRES_DB } }
+            - name: RABBITMQ_USER
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: RABBITMQ_USER } }
+            - name: RABBITMQ_PASSWORD
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: RABBITMQ_PASSWORD } }
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: MINIO_ROOT_USER } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: MINIO_ROOT_PASSWORD } }
+            - name: JWT_SECRET
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: JWT_SECRET } }
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: AWS_ACCESS_KEY_ID } }
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: AWS_SECRET_ACCESS_KEY } }
+            - name: AWS_SESSION_TOKEN
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: AWS_SESSION_TOKEN } }
+            # $(VAR) expands the variables declared above, so passwords are never written here
+            - name: DATABASE_URL
+              value: postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/$(POSTGRES_DB)
+            - name: RABBITMQ_URL
+              value: amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq:5672
+          readinessProbe:
+            httpGet: { path: /health, port: 3002 }
+            periodSeconds: 10
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 512Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: catalog-service, namespace: eventflow }
+spec:
+  type: ClusterIP
+  selector: { app: catalog-service }
+  ports: [{ port: 3002, targetPort: 3002 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: sales-service, namespace: eventflow, labels: { app: sales-service } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: sales-service } }
+  template:
+    metadata: { labels: { app: sales-service } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 1000 }
+      containers:
+        - name: sales-service
+          image: eventflow/sales-service:latest
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 3003 }]
+          envFrom:
+            - configMapRef: { name: eventflow-config }
+          env:
+            - { name: PORT, value: '3003' }
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: POSTGRES_USER } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: POSTGRES_PASSWORD } }
+            - name: POSTGRES_DB
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: POSTGRES_DB } }
+            - name: RABBITMQ_USER
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: RABBITMQ_USER } }
+            - name: RABBITMQ_PASSWORD
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: RABBITMQ_PASSWORD } }
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: MINIO_ROOT_USER } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: MINIO_ROOT_PASSWORD } }
+            - name: JWT_SECRET
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: JWT_SECRET } }
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: AWS_ACCESS_KEY_ID } }
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: AWS_SECRET_ACCESS_KEY } }
+            - name: AWS_SESSION_TOKEN
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: AWS_SESSION_TOKEN } }
+            # $(VAR) expands the variables declared above, so passwords are never written here
+            - name: DATABASE_URL
+              value: postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/$(POSTGRES_DB)
+            - name: RABBITMQ_URL
+              value: amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq:5672
+          readinessProbe:
+            httpGet: { path: /health, port: 3003 }
+            periodSeconds: 10
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 512Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: sales-service, namespace: eventflow }
+spec:
+  type: ClusterIP
+  selector: { app: sales-service }
+  ports: [{ port: 3003, targetPort: 3003 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: processing-worker, namespace: eventflow, labels: { app: processing-worker } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: processing-worker } }
+  template:
+    metadata: { labels: { app: processing-worker } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 1000 }
+      containers:
+        - name: processing-worker
+          image: eventflow/processing-worker:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: { name: eventflow-config }
+          env:
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: POSTGRES_USER } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: POSTGRES_PASSWORD } }
+            - name: POSTGRES_DB
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: POSTGRES_DB } }
+            - name: RABBITMQ_USER
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: RABBITMQ_USER } }
+            - name: RABBITMQ_PASSWORD
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: RABBITMQ_PASSWORD } }
+            - name: S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: MINIO_ROOT_USER } }
+            - name: S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: MINIO_ROOT_PASSWORD } }
+            - name: JWT_SECRET
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: JWT_SECRET } }
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: AWS_ACCESS_KEY_ID } }
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: AWS_SECRET_ACCESS_KEY } }
+            - name: AWS_SESSION_TOKEN
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: AWS_SESSION_TOKEN } }
+            # $(VAR) expands the variables declared above, so passwords are never written here
+            - name: DATABASE_URL
+              value: postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/$(POSTGRES_DB)
+            - name: RABBITMQ_URL
+              value: amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq:5672
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 512Mi } }

@@ -1,0 +1,80 @@
+# One-shot setup jobs (same role as minio-init / dynamodb-init / migrate in docker compose).
+apiVersion: batch/v1
+kind: Job
+metadata: { name: migrate, namespace: eventflow }
+spec:
+  backoffLimit: 6
+  template:
+    spec:
+      restartPolicy: OnFailure
+      initContainers:
+        - name: wait-postgres
+          image: postgres:16-alpine
+          command: [sh, -c, 'until pg_isready -h postgres -p 5432; do echo waiting postgres; sleep 2; done']
+      containers:
+        - name: migrate
+          image: eventflow/migrate:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: POSTGRES_USER } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: POSTGRES_PASSWORD } }
+            - name: POSTGRES_DB
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: POSTGRES_DB } }
+            - name: DATABASE_URL
+              value: postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/$(POSTGRES_DB)
+---
+apiVersion: batch/v1
+kind: Job
+metadata: { name: minio-init, namespace: eventflow }
+spec:
+  backoffLimit: 10
+  template:
+    spec:
+      restartPolicy: OnFailure
+      initContainers:
+        - name: wait-minio
+          image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+          command: [sh, -c, 'until curl -sf http://minio:9000/minio/health/ready; do echo waiting minio; sleep 2; done']
+      containers:
+        - name: minio-init
+          image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+          command: [sh, /init/init-minio.sh]
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: MINIO_ROOT_USER } }
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: MINIO_ROOT_PASSWORD } }
+            - name: S3_BUCKET
+              valueFrom: { configMapKeyRef: { name: eventflow-config, key: S3_BUCKET } }
+          volumeMounts: [{ name: scripts, mountPath: /init }]
+      volumes:
+        - name: scripts
+          configMap: { name: eventflow-init-scripts }
+---
+apiVersion: batch/v1
+kind: Job
+metadata: { name: dynamodb-init, namespace: eventflow }
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: dynamodb-init
+          image: amazon/aws-cli:2.27.0
+          command: [sh, /init/create-table.sh]
+          envFrom:
+            - configMapRef: { name: eventflow-config }
+          env:
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: AWS_ACCESS_KEY_ID } }
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: AWS_SECRET_ACCESS_KEY } }
+            - name: AWS_SESSION_TOKEN
+              valueFrom: { secretKeyRef: { name: eventflow-secrets, key: AWS_SESSION_TOKEN } }
+          volumeMounts: [{ name: scripts, mountPath: /init }]
+      volumes:
+        - name: scripts
+          configMap: { name: eventflow-init-scripts }

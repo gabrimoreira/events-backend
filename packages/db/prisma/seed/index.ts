@@ -20,6 +20,11 @@ const passwords: Record<string, string> = {
 }
 
 async function main() {
+  if (process.env.SEED_IF_EMPTY === 'true' && (await db.user.count()) > 0) {
+    console.log('[seed] database already has data, skipping')
+    return
+  }
+
   const users = createMockUsers()
   const events = createMockEvents()
   const { orders, tickets } = createMockOrdersAndTickets(events, users)

@@ -1,27 +1,31 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb'
 import { S3Client } from '@aws-sdk/client-s3'
-import { SNSClient } from '@aws-sdk/client-sns'
-import { SQSClient } from '@aws-sdk/client-sqs'
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
 
-export interface AwsOptions {
+export interface DynamoOptions {
   region: string
+  /** Empty on AWS: the SDK uses the real endpoint and the default credential chain. */
   endpoint?: string
 }
 
-export function createS3Client({ region, endpoint }: AwsOptions) {
-  return new S3Client({ region, endpoint, forcePathStyle: Boolean(endpoint) })
+export interface StorageOptions {
+  region: string
+  /** MinIO endpoint (e.g. http://minio:9000). Empty to use Amazon S3. */
+  endpoint?: string
+  accessKeyId?: string
+  secretAccessKey?: string
 }
 
-export function createSnsClient({ region, endpoint }: AwsOptions) {
-  return new SNSClient({ region, endpoint })
+export function createS3Client({ region, endpoint, accessKeyId, secretAccessKey }: StorageOptions) {
+  return new S3Client({
+    region,
+    endpoint,
+    forcePathStyle: Boolean(endpoint),
+    credentials: accessKeyId && secretAccessKey ? { accessKeyId, secretAccessKey } : undefined,
+  })
 }
 
-export function createSqsClient({ region, endpoint }: AwsOptions) {
-  return new SQSClient({ region, endpoint, useQueueUrlAsEndpoint: !endpoint })
-}
-
-export function createDynamoClient({ region, endpoint }: AwsOptions) {
+export function createDynamoClient({ region, endpoint }: DynamoOptions) {
   return DynamoDBDocumentClient.from(new DynamoDBClient({ region, endpoint }), {
     marshallOptions: { removeUndefinedValues: true },
   })

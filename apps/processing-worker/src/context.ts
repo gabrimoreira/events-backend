@@ -1,5 +1,5 @@
 import { createAuditLogger } from '@eventflow/shared/audit'
-import { createDynamoClient, createS3Client, createSqsClient } from '@eventflow/shared/aws'
+import { createDynamoClient, createS3Client } from '@eventflow/shared/aws'
 import { createCache, createRedis } from '@eventflow/shared/cache'
 import { createLogger } from '@eventflow/shared/utils'
 import { createDbClient } from '@eventflow/db'
@@ -15,10 +15,9 @@ export function createContext() {
     db: createDbClient(env.databaseUrl),
     redis,
     cache: createCache(redis, logger),
-    s3: createS3Client(env.aws),
-    sqs: createSqsClient(env.aws),
+    s3: createS3Client(env.storage),
     audit: createAuditLogger({
-      client: createDynamoClient(env.aws),
+      client: createDynamoClient(env.dynamo),
       tableName: env.auditTable,
       service: SERVICE_NAME,
       logger,

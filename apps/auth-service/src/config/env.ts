@@ -31,7 +31,7 @@ export const env = {
   jwtTtlHours: raw.JWT_TTL_HOURS,
   databaseUrl: raw.DATABASE_URL,
   redisUrl: raw.REDIS_URL,
-  aws: { region: raw.AWS_REGION, endpoint: raw.AWS_ENDPOINT_URL },
+  dynamo: { region: raw.AWS_REGION, endpoint: raw.DYNAMODB_ENDPOINT },
   auditTable: raw.AUDIT_TABLE,
   auditLogReads: raw.AUDIT_LOG_READS,
 } as const

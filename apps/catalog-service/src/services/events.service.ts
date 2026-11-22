@@ -254,7 +254,7 @@ async function handleBannerUpload(
 
   await s3.send(
     new PutObjectCommand({
-      Bucket: env.s3Bucket,
+      Bucket: env.storage.bucket,
       Key: key,
       Body: buffer,
       ContentType: mimeType,
@@ -262,7 +262,7 @@ async function handleBannerUpload(
   )
 
   return {
-    bannerUrl: `${env.s3PublicUrl}/${key}`,
+    bannerUrl: `${env.storage.publicUrl}/${key}`,
     bannerKey: key,
   }
 }
