@@ -65,6 +65,15 @@ for img in migrate auth-service catalog-service sales-service processing-worker 
 done
 ```
 
+> **Docker instalado via snap (Ubuntu):** o `kind load` falha com `invalid output path: stat /tmp/images-tar...`, porque o Docker do snap não acessa o `/tmp`. Use uma pasta temporária dentro do projeto:
+> ```bash
+> mkdir -p .kind-tmp
+> for img in migrate auth-service catalog-service sales-service processing-worker frontend; do
+>   TMPDIR=$PWD/.kind-tmp kind load docker-image eventflow/$img:latest --name eventflow
+> done
+> rm -rf .kind-tmp
+> ```
+
 **minikube**:
 
 ```bash
@@ -78,7 +87,7 @@ done
 
 ```bash
 cp k8s/secrets.example.env k8s/secrets.env       # edite senhas e credenciais da AWS
-kubectl create namespace eventflow
+kubectl apply -f k8s/namespace.yaml
 kubectl -n eventflow create secret generic eventflow-secrets --from-env-file=k8s/secrets.env
 ```
 
@@ -114,6 +123,16 @@ kubectl -n eventflow scale deploy/catalog-service --replicas=3
 # Remover tudo
 kubectl delete namespace eventflow
 ```
+
+## Validação realizada
+
+Testado com kind v0.29 (Kubernetes v1.33):
+
+- todos os pods `Running`, 0 restarts, e os 3 Jobs `Completed`;
+- o mesmo roteiro ponta a ponta do compose passou pela NodePort 30080: login, CRUD de usuário e evento, upload no MinIO, mensagens no RabbitMQ consumidas pelo worker, PDF por URL pré-assinada e consulta ao DynamoDB da AWS;
+- com `catalog-service` escalado para 3 réplicas, 20 de 20 requisições responderam 200;
+- após recriar um pod (novo IP), o frontend continuou funcionando;
+- nenhuma senha aparece nos manifests nem nos Deployments, Jobs e ConfigMaps aplicados: só no Secret.
 
 ## Observações
 

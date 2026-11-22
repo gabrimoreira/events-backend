@@ -92,6 +92,9 @@ spec:
     metadata: { labels: { app: rabbitmq } }
     spec:
       hostname: rabbitmq
+      # Volume owned by the image's rabbitmq user (uid 100 / gid 101): otherwise the first start
+      # fails reading /var/lib/rabbitmq/.erlang.cookie (eacces) and the pod restarts once.
+      securityContext: { runAsUser: 100, runAsGroup: 101, fsGroup: 101 }
       containers:
         - name: rabbitmq
           image: rabbitmq:4.1-management-alpine

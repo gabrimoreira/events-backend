@@ -210,29 +210,71 @@ curl -s "localhost:3000/api/admin/audit-logs?entity=EVENT&limit=5" -H "Authoriza
 
 ## Evidências de funcionamento
 
-> Prints em `docs/prints/`.
+Capturas feitas em 22/11/2026, depois de uma instalação limpa (`docker compose down -v && docker compose up -d --build`) e do [roteiro de verificação](#roteiro-de-verificação):
 
-| #   | Evidência                                                        | Arquivo                               |
-| --- | ---------------------------------------------------------------- | ------------------------------------- |
-| 1   | `docker compose ps` com todos os serviços saudáveis              | `docs/prints/01-compose-ps.png`       |
-| 2   | Aplicação no navegador (home com os eventos)                     | `docs/prints/02-frontend.png`         |
-| 3   | Console do MinIO com os banners e os PDFs                        | `docs/prints/03-minio.png`            |
-| 4   | Painel do RabbitMQ com as filas e os consumers                   | `docs/prints/04-rabbitmq.png`         |
-| 5   | Log do worker processando `ORDER_PAID` e `BANNER_UPLOADED`        | `docs/prints/05-worker-logs.png`      |
-| 6   | Tabelas no Postgres (`psql`)                                     | `docs/prints/06-postgres.png`         |
-| 7   | Tela **Auditoria** com os registros do DynamoDB                  | `docs/prints/07-auditoria.png`        |
-| 8   | Tabela `eventflow-audit-log` no console da AWS                   | `docs/prints/08-dynamodb-console.png` |
-| 9   | PDF do ingresso baixado                                          | `docs/prints/09-ingresso-pdf.png`     |
+- **telas** (frontend, MinIO, RabbitMQ): capturadas no Chrome;
+- **terminal**: saída real dos comandos, renderizada como imagem;
+- **PDF**: o arquivo gerado pelo worker e baixado pela aplicação.
+
+### 1. Todos os serviços sobem com um comando (Docker Compose)
 
 ![docker compose ps](docs/prints/01-compose-ps.png)
-![Frontend](docs/prints/02-frontend.png)
-![MinIO](docs/prints/03-minio.png)
-![RabbitMQ](docs/prints/04-rabbitmq.png)
-![Worker](docs/prints/05-worker-logs.png)
+
+### 2. Aplicação (frontend em nginx, porta 3000)
+
+![Frontend](docs/prints/02-frontend.jpg)
+
+### 3. MinIO: upload e armazenamento de arquivos
+
+> O console aparece com o nome **SILO**, que é a marca da distribuição comunitária `pgsty/minio`. O servidor e a API S3 são os do MinIO.
+
+Banner enviado pelo admin e variantes geradas pelo worker (`public/banners/variants/`):
+
+![MinIO banners](docs/prints/03-minio-banners.jpg)
+
+PDFs dos ingressos gerados pelo worker (`private/tickets/<pedido>/`):
+
+![MinIO PDFs](docs/prints/03-minio-pdfs.jpg)
+
+### 4. RabbitMQ: produção e consumo
+
+Fila `eventflow-ticket-jobs` (quorum, com dead-letter e limite de 3 entregas) recebendo compras: publish, deliver e consumer ack, com 1 consumer (o worker):
+
+![RabbitMQ](docs/prints/04-rabbitmq.jpg)
+
+Logs dos produtores (`catalog-service`, `sales-service`) e do consumidor (`processing-worker`):
+
+![Logs](docs/prints/05-worker-logs.png)
+
+### 5. PostgreSQL: dados persistidos pela aplicação
+
 ![Postgres](docs/prints/06-postgres.png)
-![Auditoria](docs/prints/07-auditoria.png)
-![DynamoDB](docs/prints/08-dynamodb-console.png)
-![Ingresso](docs/prints/09-ingresso-pdf.png)
+
+### 6. DynamoDB (AWS): gravação e consulta do log de CRUD
+
+Tela **Admin → Auditoria**, que consulta o DynamoDB pela API:
+
+![Auditoria](docs/prints/07-auditoria.jpg)
+
+A mesma tabela lida direto na AWS com o AWS CLI:
+
+![DynamoDB](docs/prints/08-dynamodb-aws.png)
+
+### 7. Download do ingresso (MinIO, URL pré-assinada)
+
+Ingresso validado pelo worker na aplicação, e o PDF com QR code baixado:
+
+| Tela do ingresso | PDF baixado |
+| --- | --- |
+| ![Ingresso](docs/prints/09-ingresso.jpg) | ![PDF](docs/prints/09-ingresso-pdf.png) |
+
+### 8. Kubernetes (extra)
+
+Mesma stack num cluster kind: Deployments, Services ClusterIP e NodePort, Jobs e PVCs:
+
+![Kubernetes](docs/prints/10-kubernetes.png)
+
+![Pods](docs/prints/11-kubernetes-pods.png)
 
 ## Docker Compose em detalhe
 
