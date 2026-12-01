@@ -28,7 +28,7 @@ export function createApp(context: AppContext) {
       redis: () => redis.ping(),
     }),
   )
-  app.use('/api', eventsRoutes(createEventsService({ db, cache, s3, audit, publisher }), auth))
+  app.use('/api', eventsRoutes(createEventsService({ db, cache, s3, audit, publisher, logger }), auth))
   app.use(notFoundHandler)
   app.use(errorHandler(logger))
 

@@ -4,7 +4,7 @@ name: eventflow
 #
 #   frontend (nginx :3000) ──/api──► auth / catalog / sales ──► postgres, redis, rabbitmq, minio
 #                          └/storage► minio                    └─► DynamoDB (AWS, audit log)
-#   processing-worker ◄── rabbitmq (ticket-jobs, image-jobs) ──► minio, postgres
+#   processing-worker ◄── rabbitmq (ticket-jobs, image-jobs, notification-jobs, cleanup-jobs) ──► minio, postgres
 
 x-minio-image: &minio-image pgsty/minio:RELEASE.2026-08-04T00-00-00Z
 

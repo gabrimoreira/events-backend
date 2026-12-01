@@ -132,10 +132,6 @@ export function createAuditLogger({
       }
     },
 
-    /**
-     * Reads the audit log: by resource (pk), by actor (actor-index GSI) or, without a key,
-     * a scan of the table. Key queries come newest first.
-     */
     async query({
       entity,
       entityId,

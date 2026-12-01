@@ -21,7 +21,6 @@ const auditQuerySchema = z.object({
 export function auditRoutes(audit: AuditLogger, auth: AuthOptions): Router {
   const router = Router()
 
-  // CRUD audit log stored in Amazon DynamoDB
   router.get('/admin/audit-logs', requireAuth(auth), requireAdmin, async (req, res) => {
     const query = parseWith(auditQuerySchema, req.query)
     try {

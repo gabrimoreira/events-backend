@@ -6,7 +6,12 @@ import type { DomainMessage, DomainMessageType } from '../types'
 import type { Logger } from '../utils'
 import { assertTopology, type QueueName } from './topology'
 
-const MESSAGE_TYPES: DomainMessageType[] = ['ORDER_PAID', 'BANNER_UPLOADED']
+const MESSAGE_TYPES: DomainMessageType[] = [
+  'ORDER_PAID',
+  'BANNER_UPLOADED',
+  'EVENT_CANCELLED',
+  'EVENT_DELETED',
+]
 const RECONNECT_DELAY_MS = 5_000
 const RETRY_DELAY_MS = 2_000
 

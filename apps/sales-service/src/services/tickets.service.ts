@@ -19,11 +19,6 @@ export interface TicketsServiceDeps {
   audit: AuditLogger
 }
 
-/**
- * MinIO signs the URL for its internal host (http://minio:9000/<bucket>/...), which the browser
- * cannot reach. The frontend's nginx proxies /storage/ to MinIO keeping that Host header, so the
- * signature stays valid once the origin is swapped for the public one.
- */
 function toPublicUrl(signedUrl: string): string {
   const { endpoint, bucket, publicUrl } = env.storage
   if (!endpoint) return signedUrl

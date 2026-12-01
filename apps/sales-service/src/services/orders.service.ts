@@ -106,7 +106,9 @@ export function createOrdersService(deps: OrdersServiceDeps): OrdersService {
           where: { id: purchase.eventId },
           include: { batches: true },
         })
-        if (!event) throw new ApiError('Evento não encontrado.', 404, 'EVENT_NOT_FOUND')
+        if (!event || event.deletedAt) {
+          throw new ApiError('Evento não encontrado.', 404, 'EVENT_NOT_FOUND')
+        }
         if (event.status !== 'published' || event.endsAt < now) {
           throw new ApiError('As vendas para este evento estão encerradas.', 409, 'SALES_CLOSED')
         }

@@ -19,23 +19,17 @@ export const redisEnv = z.object({
   REDIS_URL: z.string().default('redis://localhost:6379'),
 })
 
-/** Amazon DynamoDB (audit log). Credentials come from the SDK default chain (AWS_* variables). */
 export const awsEnv = z.object({
   AWS_REGION: z.string().default('us-east-1'),
   DYNAMODB_ENDPOINT: z.url().optional(),
 })
 
-/** Object storage: MinIO when S3_ENDPOINT is set, Amazon S3 otherwise. */
 export const storageEnv = z.object({
   S3_ENDPOINT: z.url().optional(),
   S3_REGION: z.string().default('us-east-1'),
   S3_ACCESS_KEY: z.string().optional(),
   S3_SECRET_KEY: z.string().optional(),
   S3_BUCKET: z.string().min(1),
-  /**
-   * Base URL of the bucket as seen by the browser. Relative ("/storage/<bucket>") when MinIO is
-   * reached through the frontend's nginx proxy, so it works on any host/port.
-   */
   S3_PUBLIC_URL: z.string().min(1),
 })
 
