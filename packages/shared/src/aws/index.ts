@@ -4,13 +4,11 @@ import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
 
 export interface DynamoOptions {
   region: string
-  /** Empty on AWS: the SDK uses the real endpoint and the default credential chain. */
   endpoint?: string
 }
 
 export interface StorageOptions {
   region: string
-  /** MinIO endpoint (e.g. http://minio:9000). Empty to use Amazon S3. */
   endpoint?: string
   accessKeyId?: string
   secretAccessKey?: string

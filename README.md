@@ -60,9 +60,9 @@ flowchart LR
 
     auth & catalog & sales --> postgres
     auth & catalog & sales --> redis
-    catalog -->|"BANNER_UPLOADED"| rabbit
+    catalog -->|"BANNER_UPLOADED / EVENT_CANCELLED / EVENT_DELETED"| rabbit
     sales -->|"ORDER_PAID"| rabbit
-    rabbit -->|"image-jobs / ticket-jobs"| worker
+    rabbit -->|"image-jobs / ticket-jobs / notification-jobs / cleanup-jobs"| worker
     catalog & sales & worker --> minio
     worker --> postgres
 
@@ -72,7 +72,9 @@ flowchart LR
 - O **frontend** (nginx) é a única porta de entrada. Ele serve a SPA e repassa `/api/*` para os serviços e `/storage/*` para o MinIO. Assim o navegador só conhece `http://localhost:3000`.
 - O **processing-worker** é desacoplado das APIs pelo RabbitMQ:
   - `ORDER_PAID` → gera o PDF do ingresso com QR code e o grava no MinIO;
-  - `BANNER_UPLOADED` → redimensiona o banner em três tamanhos.
+  - `BANNER_UPLOADED` → redimensiona o banner em três tamanhos;
+  - `EVENT_CANCELLED` → avisa os compradores do evento cancelado (envio simulado em log);
+  - `EVENT_DELETED` → apaga do MinIO o banner, as variantes e os PDFs dos ingressos do evento excluído.
 - Toda ação de CRUD é registrada no **DynamoDB** com tipo da ação, dados manipulados e horário. O admin consulta esse log na tela **Auditoria**.
 
 ### Mensageria (RabbitMQ)
@@ -82,6 +84,8 @@ flowchart LR
 | `eventflow.domain-events`             | exchange topic  | As APIs publicam com routing key = tipo da mensagem                   |
 | `eventflow-ticket-jobs`               | fila quorum     | Recebe `ORDER_PAID` e é consumida pelo worker                         |
 | `eventflow-image-jobs`                | fila quorum     | Recebe `BANNER_UPLOADED` e é consumida pelo worker                    |
+| `eventflow-notification-jobs`         | fila quorum     | Recebe `EVENT_CANCELLED` e é consumida pelo worker                    |
+| `eventflow-cleanup-jobs`              | fila quorum     | Recebe `EVENT_DELETED` e é consumida pelo worker                      |
 | `eventflow.dead-letter` + filas `-dlq` | exchange + filas | Mensagens inválidas, ou que falharam 3 vezes (`x-delivery-limit`)     |
 
 O publisher usa *publisher confirms* e mensagens persistentes. O consumer faz `ack` só depois de o handler terminar. Em caso de erro faz `nack` com requeue até o limite de entregas, e os handlers são idempotentes.
@@ -430,6 +434,11 @@ As respostas seguem os tipos de `@eventflow/shared/types` (listas em `Paginated<
 |                 | `GET /orders`, `GET /tickets`, `GET /admin/dashboard`                                       | admin                        |
 |                 | `GET /admin/audit-logs?entity=&entityId=&actorId=&action=&limit=&cursor=` (DynamoDB)        | admin                        |
 
+Cancelar e excluir eventos:
+
+- `PUT /events/:id` com `status: "cancelled"` invalida os ingressos, estorna os pedidos e publica `EVENT_CANCELLED`. Um evento cancelado não pode voltar a outro status.
+- `DELETE /events/:id` apaga o evento quando ele não tem pedidos. Com pedidos, o evento precisa estar cancelado ou encerrado e é **arquivado** (`deleted_at`): some das listagens, mas pedidos e ingressos continuam no histórico. Nos dois casos, o banner e os PDFs são removidos do MinIO via `EVENT_DELETED`.
+
 O log de auditoria pode ser consultado de três formas:
 
 - `entity` + `entityId` → `Query` pela chave `pk`;
@@ -444,6 +453,8 @@ A paginação usa o `cursor` retornado em `nextCursor`.
 | ----------------- | --------------- | ----------------------- | -------------------------------------------------------------- |
 | `ORDER_PAID`      | sales-service   | `eventflow-ticket-jobs` | Gera QR code + PDF, grava no MinIO e muda o ingresso para `valid` |
 | `BANNER_UPLOADED` | catalog-service | `eventflow-image-jobs`  | Redimensiona o banner (thumb/card/hero) e grava as variantes   |
+| `EVENT_CANCELLED` | catalog-service | `eventflow-notification-jobs` | Avisa cada comprador (simulado em log) e registra na auditoria |
+| `EVENT_DELETED`   | catalog-service | `eventflow-cleanup-jobs` | Apaga do MinIO o banner, as variantes e os PDFs dos ingressos   |
 
 ### Estrutura
 
@@ -452,7 +463,8 @@ apps/
 ├── auth-service/        # cadastro, login, perfil, logout
 ├── catalog-service/     # eventos, lotes, cidades, banner → MinIO
 ├── sales-service/       # compra, pedidos, ingressos, dashboard, consulta da auditoria
-└── processing-worker/   # consome o RabbitMQ: PDF/QR do ingresso e resize do banner
+└── processing-worker/   # consome o RabbitMQ: PDF/QR do ingresso, resize do banner,
+                         #   aviso de cancelamento e limpeza do MinIO
 packages/
 ├── shared/              # @eventflow/shared: types, http, aws (S3/DynamoDB), audit,
 │                        #   cache, messaging (RabbitMQ), config, utils

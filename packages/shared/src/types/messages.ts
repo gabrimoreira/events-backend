@@ -12,6 +12,23 @@ export interface BannerUploadedMessage {
   occurredAt: string
 }
 
-export type DomainMessage = OrderPaidMessage | BannerUploadedMessage
+export interface EventCancelledMessage {
+  type: 'EVENT_CANCELLED'
+  eventId: string
+  eventTitle: string
+  orderIds: string[]
+  cancelledTickets: number
+  occurredAt: string
+}
+
+export interface EventDeletedMessage {
+  type: 'EVENT_DELETED'
+  eventId: string
+  keys: string[]
+  occurredAt: string
+}
+
+export type DomainMessage =
+  OrderPaidMessage | BannerUploadedMessage | EventCancelledMessage | EventDeletedMessage
 
 export type DomainMessageType = DomainMessage['type']

@@ -55,7 +55,7 @@ export function createDashboardService(deps: DashboardServiceDeps): DashboardSer
 
     const [listed, totalOrders, recentOrders] = await Promise.all([
       deps.db.event.findMany({
-        where: { status: { not: 'draft' } },
+        where: { status: { notIn: ['draft', 'cancelled'] } },
         select: {
           id: true,
           title: true,

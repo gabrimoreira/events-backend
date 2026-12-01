@@ -8,6 +8,8 @@ export const DEAD_LETTER_EXCHANGE = 'eventflow.dead-letter'
 export const QUEUES = {
   ticketJobs: 'eventflow-ticket-jobs',
   imageJobs: 'eventflow-image-jobs',
+  notificationJobs: 'eventflow-notification-jobs',
+  cleanupJobs: 'eventflow-cleanup-jobs',
 } as const
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES]
@@ -15,6 +17,8 @@ export type QueueName = (typeof QUEUES)[keyof typeof QUEUES]
 const BINDINGS: Record<QueueName, DomainMessageType> = {
   [QUEUES.ticketJobs]: 'ORDER_PAID',
   [QUEUES.imageJobs]: 'BANNER_UPLOADED',
+  [QUEUES.notificationJobs]: 'EVENT_CANCELLED',
+  [QUEUES.cleanupJobs]: 'EVENT_DELETED',
 }
 
 const MAX_DELIVERIES = 3

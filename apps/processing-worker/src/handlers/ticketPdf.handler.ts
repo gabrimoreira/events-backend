@@ -1,4 +1,4 @@
-import { PutObjectCommand } from '@aws-sdk/client-s3'
+import { DeleteObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3'
 import type { OrderPaidMessage } from '@eventflow/shared/types'
 
 import { env } from '@/config/env'
@@ -75,6 +75,14 @@ export async function handleOrderPaid(
         entityId: ticket.id,
         data: { orderId: ticket.orderId, status: 'valid', pdfKey: key, bytes: pdf.length },
       })
+    } else {
+      const current = await db.ticket.findUnique({
+        where: { id: ticket.id },
+        select: { status: true },
+      })
+      if (!current || current.status === 'cancelled') {
+        await s3.send(new DeleteObjectCommand({ Bucket: env.storage.bucket, Key: key }))
+      }
     }
   }
 

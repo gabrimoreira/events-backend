@@ -1,6 +1,6 @@
 import { posix } from 'node:path'
 
-import { GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3'
+import { DeleteObjectsCommand, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3'
 import { CACHE_SCOPE } from '@eventflow/shared/cache'
 import type { BannerUploadedMessage } from '@eventflow/shared/types'
 import sharp from 'sharp'
@@ -62,7 +62,23 @@ export async function handleBannerUploaded(
     where: { id: message.eventId, bannerUrl: originalUrl },
     data: { bannerVariants: variants },
   })
-  if (count === 0) return
+  if (count === 0) {
+    const base = `${env.storage.publicUrl}/`
+    await s3.send(
+      new DeleteObjectsCommand({
+        Bucket: env.storage.bucket,
+        Delete: {
+          Objects: Object.values(variants).map((url) => ({ Key: url.slice(base.length) })),
+          Quiet: true,
+        },
+      }),
+    )
+    logger.info(
+      { eventId: message.eventId },
+      'BANNER_UPLOADED: banner changed meanwhile, variants discarded',
+    )
+    return
+  }
 
   await cache.invalidate(CACHE_SCOPE.catalog)
   await audit.log({
